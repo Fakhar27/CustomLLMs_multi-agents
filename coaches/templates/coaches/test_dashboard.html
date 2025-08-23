@@ -1,0 +1,289 @@
+{% extends "coaches/base.html" %}
+
+{% block title %}Test Dashboard - Cortex E2E{% endblock %}
+
+{% block content %}
+<h2 class="mb-4">Cortex E2E Test Dashboard</h2>
+
+<div class="row">
+    <!-- Test Controls -->
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0">Test Controls</h5>
+            </div>
+            <div class="card-body">
+                <div class="d-grid gap-2">
+                    <button class="btn btn-primary" onclick="runTest('basic')">
+                        🧪 Test Basic Completion
+                    </button>
+                    <button class="btn btn-primary" onclick="runTest('memory')">
+                        🧠 Test Memory/Conversation
+                    </button>
+                    <button class="btn btn-primary" onclick="runTest('provider-switch')">
+                        🔄 Test Provider Switching
+                    </button>
+                    <button class="btn btn-success btn-lg" onclick="runAllTests()">
+                        🚀 Run All Tests
+                    </button>
+                </div>
+                
+                <hr>
+                
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="auto-scroll" checked>
+                    <label class="form-check-label" for="auto-scroll">
+                        Auto-scroll results
+                    </label>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Test Status -->
+        <div class="card mt-3">
+            <div class="card-header">
+                <h5 class="mb-0">Current Status</h5>
+            </div>
+            <div class="card-body">
+                <div id="test-status">
+                    <p class="mb-0">Ready to run tests</p>
+                    <div class="progress mt-2 d-none" id="test-progress">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated" 
+                             role="progressbar" 
+                             style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Test Results -->
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">Test Results</h5>
+                <button class="btn btn-sm btn-outline-danger" onclick="clearResults()">
+                    Clear Results
+                </button>
+            </div>
+            <div class="card-body" style="height: 600px; overflow-y: auto;" id="results-container">
+                <div id="test-results">
+                    <p class="text-muted text-center">Run tests to see results here</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Recent Test History -->
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0">Recent Test History</h5>
+            </div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover">
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>Test Type</th>
+                                <th>Provider</th>
+                                <th>Model</th>
+                                <th>Status</th>
+                                <th>Execution Time</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for result in recent_results %}
+                            <tr>
+                                <td>{{ result.created_at|date:"H:i:s" }}</td>
+                                <td>{{ result.get_test_type_display }}</td>
+                                <td>{{ result.provider }}</td>
+                                <td>{{ result.model }}</td>
+                                <td>
+                                    <span class="badge bg-{{ result.status == 'passed' and 'success' or result.status == 'failed' and 'danger' or 'warning' }}">
+                                        {{ result.status }}
+                                    </span>
+                                </td>
+                                <td>{{ result.execution_time|floatformat:2 }}s</td>
+                            </tr>
+                            {% empty %}
+                            <tr>
+                                <td colspan="6" class="text-center text-muted">No test history yet</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+let testInProgress = false;
+
+function updateStatus(message, type = 'info') {
+    const statusDiv = document.getElementById('test-status');
+    const alertClass = type === 'success' ? 'text-success' : 
+                       type === 'danger' ? 'text-danger' : 
+                       type === 'warning' ? 'text-warning' : 
+                       'text-info';
+    
+    statusDiv.innerHTML = `<p class="mb-0 ${alertClass}">${message}</p>`;
+}
+
+function showProgress(show = true) {
+    const progressDiv = document.getElementById('test-progress');
+    if (show) {
+        progressDiv.classList.remove('d-none');
+    } else {
+        progressDiv.classList.add('d-none');
+    }
+}
+
+function addResult(title, data, success = true) {
+    const resultsDiv = document.getElementById('test-results');
+    
+    // Clear placeholder if present
+    if (resultsDiv.querySelector('.text-muted')) {
+        resultsDiv.innerHTML = '';
+    }
+    
+    const resultCard = document.createElement('div');
+    resultCard.className = `card mb-3 ${success ? 'border-success' : 'border-danger'}`;
+    
+    const timestamp = new Date().toLocaleTimeString();
+    
+    resultCard.innerHTML = `
+        <div class="card-header ${success ? 'bg-success' : 'bg-danger'} text-white">
+            <strong>${title}</strong>
+            <span class="float-end">${timestamp}</span>
+        </div>
+        <div class="card-body">
+            <pre class="mb-0" style="max-height: 300px; overflow-y: auto;">${JSON.stringify(data, null, 2)}</pre>
+        </div>
+    `;
+    
+    resultsDiv.appendChild(resultCard);
+    
+    // Auto-scroll if enabled
+    if (document.getElementById('auto-scroll').checked) {
+        document.getElementById('results-container').scrollTop = 
+            document.getElementById('results-container').scrollHeight;
+    }
+}
+
+function runTest(testType) {
+    if (testInProgress) {
+        alert('A test is already in progress');
+        return;
+    }
+    
+    testInProgress = true;
+    updateStatus(`Running ${testType} test...`, 'info');
+    showProgress(true);
+    
+    let url = '';
+    switch(testType) {
+        case 'basic':
+            url = '{% url "coaches:test_basic" %}';
+            break;
+        case 'memory':
+            url = '{% url "coaches:test_memory" %}';
+            break;
+        case 'provider-switch':
+            url = '{% url "coaches:test_provider_switch" %}';
+            break;
+    }
+    
+    fetch(url, {
+        method: 'POST',
+        headers: {'X-CSRFToken': csrftoken}
+    })
+    .then(response => response.json())
+    .then(data => {
+        const success = data.success !== false;
+        addResult(`${testType.toUpperCase()} Test`, data, success);
+        updateStatus(`${testType} test completed`, success ? 'success' : 'danger');
+    })
+    .catch(error => {
+        addResult(`${testType.toUpperCase()} Test Error`, {error: error.toString()}, false);
+        updateStatus(`${testType} test failed`, 'danger');
+    })
+    .finally(() => {
+        testInProgress = false;
+        showProgress(false);
+    });
+}
+
+function runAllTests() {
+    if (testInProgress) {
+        alert('Tests are already in progress');
+        return;
+    }
+    
+    testInProgress = true;
+    updateStatus('Running all tests...', 'info');
+    showProgress(true);
+    
+    fetch('{% url "coaches:test_all" %}', {
+        method: 'POST',
+        headers: {'X-CSRFToken': csrftoken}
+    })
+    .then(response => response.json())
+    .then(data => {
+        // Display overall summary
+        if (data.summary) {
+            addResult('Test Summary', data.summary, data.summary.success_rate > 50);
+        }
+        
+        // Display individual test results
+        if (data.tests) {
+            data.tests.forEach((test, index) => {
+                const testName = test.test_type || `Test ${index + 1}`;
+                const success = test.success !== false && !test.error;
+                addResult(testName, test, success);
+            });
+        }
+        
+        updateStatus('All tests completed', 'success');
+    })
+    .catch(error => {
+        addResult('Test Suite Error', {error: error.toString()}, false);
+        updateStatus('Test suite failed', 'danger');
+    })
+    .finally(() => {
+        testInProgress = false;
+        showProgress(false);
+    });
+}
+
+function clearResults() {
+    document.getElementById('test-results').innerHTML = 
+        '<p class="text-muted text-center">Run tests to see results here</p>';
+    updateStatus('Results cleared', 'warning');
+}
+
+// Keyboard shortcuts
+document.addEventListener('keydown', function(e) {
+    if (e.ctrlKey || e.metaKey) {
+        switch(e.key) {
+            case 'Enter':
+                runAllTests();
+                e.preventDefault();
+                break;
+            case 'Delete':
+            case 'Backspace':
+                clearResults();
+                e.preventDefault();
+                break;
+        }
+    }
+});
+</script>
+{% endblock %}

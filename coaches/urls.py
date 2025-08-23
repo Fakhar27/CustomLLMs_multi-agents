@@ -1,20 +1,20 @@
 from django.urls import path
-from . import views
+from . import simple_views
 
 app_name = 'coaches'
 
 urlpatterns = [
-    # Coach management endpoints
-    path('', views.CoachListView.as_view(), name='coach-list'),
-    path('<uuid:pk>/', views.CoachDetailView.as_view(), name='coach-detail'),
+    # Pages
+    path('', simple_views.index, name='index'),
+    path('dashboard/', simple_views.test_dashboard, name='dashboard'),
     
-    # Chat endpoints
-    path('chat/', views.ChatView.as_view(), name='chat'),
-    path('chat/history/', views.ChatHistoryView.as_view(), name='chat-history'),
+    # API endpoints (return JSON)
+    path('chat/', simple_views.chat, name='chat'),
+    path('clear-history/', simple_views.clear_history, name='clear_history'),
     
-    # Test endpoints for Cortex functionality
-    path('test/basic/', views.TestBasicCompletionView.as_view(), name='test-basic'),
-    path('test/conversation/', views.TestConversationView.as_view(), name='test-conversation'),
-    path('test/provider-switch/', views.TestProviderSwitchView.as_view(), name='test-provider-switch'),
-    path('test/persistence/', views.TestPersistenceView.as_view(), name='test-persistence'),
+    # Test endpoints
+    path('test/basic/', simple_views.test_basic, name='test_basic'),
+    path('test/memory/', simple_views.test_memory, name='test_memory'),
+    path('test/provider-switch/', simple_views.test_provider_switch, name='test_provider_switch'),
+    path('test/all/', simple_views.test_all, name='test_all'),
 ]

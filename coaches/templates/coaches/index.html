@@ -1,0 +1,357 @@
+{% extends "coaches/base.html" %}
+
+{% block title %}Cortex Chat - E2E Testing{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-3">
+        <!-- Configuration Panel -->
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0">Configuration</h5>
+            </div>
+            <div class="card-body">
+                <!-- Model Selection -->
+                <div class="mb-3">
+                    <label for="model-select" class="form-label">Model:</label>
+                    <select class="form-select" id="model-select">
+                        {% for model in models %}
+                        <option value="{{ model.id }}" data-provider="{{ model.provider }}">
+                            {{ model.name }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                
+                <!-- Coach Selection -->
+                <div class="mb-3">
+                    <label for="coach-select" class="form-label">Coach (Optional):</label>
+                    <select class="form-select" id="coach-select">
+                        <option value="none">No Coach</option>
+                        {% for coach in coaches %}
+                        <option value="{{ coach.id }}">{{ coach.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                
+                <!-- Conversation Controls -->
+                <div class="mb-3">
+                    <label class="form-label">Conversation:</label>
+                    <input type="hidden" id="response-id" value="">
+                    <button class="btn btn-sm btn-warning w-100" onclick="resetConversation()">
+                        New Conversation
+                    </button>
+                </div>
+                
+                <!-- Clear History -->
+                <div class="mb-3">
+                    <a href="{% url 'coaches:clear_history' %}" class="btn btn-sm btn-danger w-100">
+                        Clear All History
+                    </a>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Status Panel -->
+        <div class="card mt-3">
+            <div class="card-header">
+                <h5 class="mb-0">Status</h5>
+            </div>
+            <div class="card-body">
+                <div id="status-info">
+                    <small class="text-muted">Ready to chat</small>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-9">
+        <!-- Chat Interface -->
+        <div class="card">
+            <div class="card-header">
+                <h4 class="mb-0">Chat Interface</h4>
+            </div>
+            <div class="card-body">
+                <!-- Messages Container -->
+                <div class="chat-container" id="chat-messages">
+                    <div class="text-center text-muted">
+                        <p>Start a conversation to test Cortex</p>
+                        <small>Messages will appear here</small>
+                    </div>
+                </div>
+                
+                <!-- Input Form -->
+                <div class="mt-3">
+                    <form id="chat-form" onsubmit="sendMessage(event)">
+                        <div class="input-group">
+                            <input type="text" 
+                                   class="form-control" 
+                                   id="message-input" 
+                                   placeholder="Type your message..." 
+                                   required>
+                            <button class="btn btn-primary" type="submit" id="send-btn">
+                                Send
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Quick Test Actions -->
+        <div class="card mt-3">
+            <div class="card-header">
+                <h5 class="mb-0">Quick Tests</h5>
+            </div>
+            <div class="card-body">
+                <div class="row g-2">
+                    <div class="col-md-3">
+                        <button class="btn btn-info btn-sm w-100" onclick="testBasic()">
+                            Test Basic
+                        </button>
+                    </div>
+                    <div class="col-md-3">
+                        <button class="btn btn-info btn-sm w-100" onclick="testMemory()">
+                            Test Memory
+                        </button>
+                    </div>
+                    <div class="col-md-3">
+                        <button class="btn btn-info btn-sm w-100" onclick="testProviderSwitch()">
+                            Test Switch
+                        </button>
+                    </div>
+                    <div class="col-md-3">
+                        <button class="btn btn-success btn-sm w-100" onclick="testAll()">
+                            Run All Tests
+                        </button>
+                    </div>
+                </div>
+                <div id="quick-test-results" class="mt-2"></div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+let conversationActive = false;
+let currentResponseId = null;
+
+function sendMessage(event) {
+    event.preventDefault();
+    
+    const messageInput = document.getElementById('message-input');
+    const message = messageInput.value.trim();
+    if (!message) return;
+    
+    const model = document.getElementById('model-select').value;
+    const coachId = document.getElementById('coach-select').value;
+    const modelSelect = document.getElementById('model-select');
+    const provider = modelSelect.options[modelSelect.selectedIndex].dataset.provider;
+    
+    // Add user message to chat
+    addMessage(message, 'user');
+    
+    // Clear input and disable
+    messageInput.value = '';
+    messageInput.disabled = true;
+    document.getElementById('send-btn').disabled = true;
+    
+    // Update status
+    updateStatus('Sending message...', 'info');
+    
+    // Prepare data
+    const data = {
+        message: message,
+        model: model,
+        coach_id: coachId !== 'none' ? coachId : null,
+        previous_response_id: currentResponseId
+    };
+    
+    // Send request
+    fetch('{% url "coaches:chat" %}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': csrftoken
+        },
+        body: JSON.stringify(data)
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            // Add AI response to chat
+            addMessage(data.text, 'ai', {
+                model: model,
+                provider: provider,
+                coach: data.coach,
+                execution_time: data.execution_time
+            });
+            
+            // Store response ID for conversation continuity
+            currentResponseId = data.response_id;
+            document.getElementById('response-id').value = currentResponseId;
+            conversationActive = true;
+            
+            updateStatus(`Response received (${data.execution_time.toFixed(2)}s)`, 'success');
+        } else {
+            addMessage('Error: ' + data.error, 'ai');
+            updateStatus('Error: ' + data.error, 'danger');
+        }
+    })
+    .catch(error => {
+        addMessage('Network error: ' + error, 'ai');
+        updateStatus('Network error', 'danger');
+    })
+    .finally(() => {
+        messageInput.disabled = false;
+        document.getElementById('send-btn').disabled = false;
+        messageInput.focus();
+    });
+}
+
+function addMessage(text, type, metadata = {}) {
+    const chatMessages = document.getElementById('chat-messages');
+    
+    // Clear placeholder if first message
+    if (chatMessages.querySelector('.text-muted')) {
+        chatMessages.innerHTML = '';
+    }
+    
+    const messageDiv = document.createElement('div');
+    messageDiv.className = `message ${type}-message`;
+    
+    let metadataHtml = '';
+    if (metadata.model) {
+        const providerClass = `provider-${metadata.provider}`;
+        metadataHtml = `
+            <div class="metadata">
+                <span class="provider-badge ${providerClass}">${metadata.model}</span>
+                ${metadata.coach ? `<span class="ms-2">Coach: ${metadata.coach}</span>` : ''}
+                ${metadata.execution_time ? `<span class="ms-2">${metadata.execution_time.toFixed(2)}s</span>` : ''}
+            </div>
+        `;
+    }
+    
+    messageDiv.innerHTML = `
+        <div>${text}</div>
+        ${metadataHtml}
+    `;
+    
+    chatMessages.appendChild(messageDiv);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+function resetConversation() {
+    currentResponseId = null;
+    document.getElementById('response-id').value = '';
+    conversationActive = false;
+    updateStatus('Conversation reset', 'warning');
+}
+
+function updateStatus(message, type = 'info') {
+    const statusInfo = document.getElementById('status-info');
+    const alertClass = type === 'info' ? 'text-info' : 
+                       type === 'success' ? 'text-success' : 
+                       type === 'warning' ? 'text-warning' : 
+                       type === 'danger' ? 'text-danger' : 'text-muted';
+    
+    statusInfo.innerHTML = `<small class="${alertClass}">${message}</small>`;
+}
+
+// Quick test functions
+function testBasic() {
+    updateStatus('Running basic test...', 'info');
+    fetch('{% url "coaches:test_basic" %}', {
+        method: 'POST',
+        headers: {'X-CSRFToken': csrftoken}
+    })
+    .then(response => response.json())
+    .then(data => {
+        displayQuickResults(data);
+        updateStatus('Basic test completed', 'success');
+    });
+}
+
+function testMemory() {
+    const model = document.getElementById('model-select').value;
+    updateStatus('Running memory test...', 'info');
+    
+    fetch('{% url "coaches:test_memory" %}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'X-CSRFToken': csrftoken
+        },
+        body: `model=${model}`
+    })
+    .then(response => response.json())
+    .then(data => {
+        displayQuickResults(data);
+        updateStatus('Memory test completed', 'success');
+    });
+}
+
+function testProviderSwitch() {
+    updateStatus('Running provider switch test...', 'info');
+    fetch('{% url "coaches:test_provider_switch" %}', {
+        method: 'POST',
+        headers: {'X-CSRFToken': csrftoken}
+    })
+    .then(response => response.json())
+    .then(data => {
+        displayQuickResults(data);
+        updateStatus('Provider switch test completed', 'success');
+    });
+}
+
+function testAll() {
+    updateStatus('Running all tests...', 'info');
+    fetch('{% url "coaches:test_all" %}', {
+        method: 'POST',
+        headers: {'X-CSRFToken': csrftoken}
+    })
+    .then(response => response.json())
+    .then(data => {
+        displayQuickResults(data);
+        updateStatus('All tests completed', 'success');
+    });
+}
+
+function displayQuickResults(data) {
+    const resultsDiv = document.getElementById('quick-test-results');
+    
+    if (data.results) {
+        // Multiple test results
+        let html = '<div class="mt-2">';
+        data.results.forEach(result => {
+            const status = result.success && result.passed ? 'passed' : 'failed';
+            html += `
+                <div class="test-result test-${status}">
+                    <strong>${result.model || 'Test'}</strong>: 
+                    ${result.response || result.error || 'No response'}
+                    ${result.execution_time ? `(${result.execution_time}s)` : ''}
+                </div>
+            `;
+        });
+        html += '</div>';
+        resultsDiv.innerHTML = html;
+    } else {
+        // Single test result
+        const status = data.success ? 'passed' : 'failed';
+        resultsDiv.innerHTML = `
+            <div class="test-result test-${status} mt-2">
+                <strong>${data.test_type || 'Test'}</strong>: 
+                ${JSON.stringify(data, null, 2)}
+            </div>
+        `;
+    }
+}
+
+// Auto-focus on load
+document.addEventListener('DOMContentLoaded', function() {
+    document.getElementById('message-input').focus();
+});
+</script>
+{% endblock %}
